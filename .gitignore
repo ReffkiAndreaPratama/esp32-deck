@@ -1,0 +1,6 @@
+# Build Arduino / editor
+build/
+.vscode/
+*.bin
+*.elf
+Thumbs.db

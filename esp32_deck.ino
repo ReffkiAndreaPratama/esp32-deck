@@ -25,10 +25,17 @@ struct DeckButton {
   String id;
   String label;
   uint16_t color;
+  bool isMonitor;
 };
 
 DeckButton buttons[MAX_BUTTONS];
 int buttonCount = 0;
+
+// widget monitor: kotak yang digambar ulang tiap 2 detik
+struct MonitorRect { int x; int y; int w; int h; };
+MonitorRect monitorRects[MAX_BUTTONS];
+int monitorCount = 0;
+int monCpu = -1, monRam = -1, monDisk = -1;
 
 String pageId = "";
 int pageIndex = 0;
@@ -52,9 +59,40 @@ void drawCentered(const String &text, int cx, int cy, uint16_t color, int font) 
   tft.drawString(text, cx, cy);
 }
 
+// ---------------------------------------------------------- widget monitor
+void updateMonitorTile(int x, int y, int w, int h) {
+  int cx = x + w / 2;
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextFont(1);
+  tft.setTextColor(TFT_GREEN, TFT_BLACK);
+  tft.drawString(monCpu < 0 ? "CPU --" : "CPU " + String(monCpu) + "%", cx, y + h / 2 - 12);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  tft.drawString(monRam < 0 ? "RAM --" : "RAM " + String(monRam) + "%", cx, y + h / 2);
+  tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+  tft.drawString(monDisk < 0 ? "DSK --" : "DSK " + String(monDisk) + "%", cx, y + h / 2 + 12);
+}
+
+void fetchMonitor() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  String url = "http://" + String(PC_HOST) + ":" + String(PC_PORT) + "/api/monitor";
+  http.begin(url);
+  http.setTimeout(3000);
+  if (http.GET() == 200) {
+    DynamicJsonDocument doc(2048);
+    if (!deserializeJson(doc, http.getString())) {
+      monCpu = doc["cpu"] | -1;
+      monRam = doc["ram"]["percent"] | -1;
+      monDisk = doc["disk"]["percent"] | -1;
+    }
+  }
+  http.end();
+}
+
 // ---------------------------------------------------------- layar
 void drawDeck() {
   tft.fillScreen(TFT_BLACK);
+  monitorCount = 0;
 
   // judul
   tft.fillRect(0, 0, tft.width(), 26, TFT_DARKGREY);
@@ -73,6 +111,20 @@ void drawDeck() {
     int y = top + row * cellH + 4;
     int w = cellW - 8;
     int h = cellH - 8;
+
+    if (buttons[i].isMonitor) {
+      tft.fillRoundRect(x, y, w, h, 8, TFT_BLACK);
+      tft.drawRoundRect(x, y, w, h, 8, TFT_DARKGREY);
+      if (monitorCount < MAX_BUTTONS) {
+        monitorRects[monitorCount].x = x;
+        monitorRects[monitorCount].y = y;
+        monitorRects[monitorCount].w = w;
+        monitorRects[monitorCount].h = h;
+        monitorCount++;
+      }
+      updateMonitorTile(x, y, w, h);
+      continue;
+    }
 
     tft.fillRoundRect(x, y, w, h, 8, buttons[i].color);
     tft.drawRoundRect(x, y, w, h, 8, TFT_BLACK);
@@ -150,6 +202,7 @@ bool fetchConfig() {
     buttons[buttonCount].label = b["label"].as<String>();
     String color = b["color"].as<String>();
     buttons[buttonCount].color = color.length() ? hexTo565(color) : TFT_BLUE;
+    buttons[buttonCount].isMonitor = (String(b["action"]["type"] | "") == "monitor");
     buttonCount++;
   }
   lastConfigAt = millis();
@@ -233,6 +286,16 @@ void loop() {
   // muat ulang config tiap 30 detik (tombol baru dari editor ikut muncul)
   if (millis() - lastConfigAt > 30000) {
     fetchConfig();
+  }
+
+  // widget monitor: perbarui tiap 2 detik
+  static unsigned long lastMonitorAt = 0;
+  if (monitorCount > 0 && millis() - lastMonitorAt > 2000) {
+    lastMonitorAt = millis();
+    fetchMonitor();
+    for (int i = 0; i < monitorCount; i++) {
+      updateMonitorTile(monitorRects[i].x, monitorRects[i].y, monitorRects[i].w, monitorRects[i].h);
+    }
   }
 
   if (ts.touched() && millis() - lastTouchAt > 350) {

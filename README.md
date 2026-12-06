@@ -59,3 +59,9 @@ Wiring contoh (TFT ILI9341 + XPT2046):
 - Penyesuaian sentuh (kalibrasi) bisa berbeda per modul TFT.
 - Firmware ini belum dikompilasi/diuji di perangkat oleh saya - tanpa ESP32 fisik
   di mesin pengembangan. Kode mengikuti API library yang disebut di atas.
+
+## Widget monitor
+
+Tombol dengan aksi `monitor` (dibuat di editor Phone Stream Deck) menampilkan
+CPU / RAM / Disk PC secara live di layar TFT - data diambil dari server deck
+setiap 2 detik. Tidak perlu konfigurasi tambahan di firmware.
